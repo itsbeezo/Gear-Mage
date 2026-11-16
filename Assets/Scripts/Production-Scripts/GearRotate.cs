@@ -60,6 +60,8 @@ public class GearRotate : MonoBehaviour
     [SerializeField] private int debugNeighborCount;
     [SerializeField] private float debugChainBoostMultiplier;
     [SerializeField] private float debugEffectiveRotationsToComplete;
+    [SerializeField] private int debugLastChainSize;
+    [SerializeField] private StatBlock debugLastChainBonus;
 
     private void Awake()
     {
@@ -166,6 +168,8 @@ public class GearRotate : MonoBehaviour
         {
             if (gear.gearBase != null) total = total.Plus(gear.gearBase.Bonus());
         }
+        debugLastChainSize = chainBuffer.Count;
+        debugLastChainBonus = total;
         return total;
     }
 

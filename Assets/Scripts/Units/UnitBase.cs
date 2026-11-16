@@ -24,7 +24,8 @@ public class UnitBase : MonoBehaviour
     [SerializeField] private float range;
     [SerializeField] private ProjectileBase projectile;
     private ProjectileBase thisProjectile;
-    private StatBlock gearBonus;
+    [Tooltip("Read-only: the bonus the producing gear chain passed in at spawn.")]
+    [SerializeField] private StatBlock gearBonus;
 
     // Called right after Instantiate, before Start: the bonus of the gear chain that produced this unit.
     public void SetGearBonus(StatBlock bonus)
