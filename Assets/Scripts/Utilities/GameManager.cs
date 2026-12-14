@@ -18,17 +18,11 @@ public class GameManager : MonoBehaviour
         LevelVictory,
         LevelShop,
         Defeat,
+        WorldComplete,
     }
 
-    [Header("Run")]
-    [Tooltip("Waves per level [S6]. Moves to LevelDefinition in Phase 5.")]
-    public int wavesPerLevel = 5;
-
-    [Header("Rewards (temporary)")]
-    [Tooltip("Today's bones per wave won. Replaced by LevelDefinition payouts in Phase 5.")]
-    public int bonesPerWaveWon = 10;
-
     private State state = State.LobbyPlay;
+    private int selectedWorld = 1;
 
     private void Awake()
     {
@@ -38,16 +32,12 @@ public class GameManager : MonoBehaviour
     private void Start()
     {
         UIManager.instance.ApplyState(state);
+        UIManager.instance.ShowSelectedWorld(selectedWorld);
     }
 
     public State GetState()
     {
         return state;
-    }
-
-    public int GetCurrentWave()
-    {
-        return RunManager.instance.Current.wave;
     }
 
     // ---- Inspector OnClick targets, one per button. Each does its own work, then SetState. ----
@@ -67,30 +57,42 @@ public class GameManager : MonoBehaviour
         SetState(State.LobbyPermShop);
     }
 
-    // Lobby Play tab: first wave of a new run.
-    public void StartButton()
+    // World select on the Play tab [S10, R14]. Wired with the world number as the int argument.
+    // Locked worlds are greyed out by UIManager; the check also blocks a click that slips through.
+    public void WorldButton(int world)
     {
-        RunManager.instance.StartRun(1);
-        SetState(State.Wave);
+        if (!RunManager.instance.Progress.IsWorldUnlocked(world)) return;
+
+        selectedWorld = world;
+        UIManager.instance.ShowSelectedWorld(world);
     }
 
-    // Pre-level: first wave of the next level.
+    // Lobby Play tab: level 1, wave 1 of the chosen world.
+    public void StartButton()
+    {
+        RunManager.instance.StartRun(selectedWorld);
+        RunData run = RunManager.instance.Current;
+        WaveDirector.instance.LoadLevel(run.world, run.level);
+        EnterWave();
+    }
+
+    // Pre-level: first wave of the next level. Endless keeps counting waves across its level shops [R15].
     public void ContinueButton()
     {
         // Greyed out while the tray holds gears [G3, R20]; this also blocks a click that slips through.
         if (ShopManager.instance != null && !ShopManager.instance.IsTrayEmpty) return;
-        RunManager.instance.Current.NextLevel();
-        RunManager.instance.UpdateWaveDisplay();
+
+        RunData run = RunManager.instance.Current;
+        run.wave = run.endless ? run.wave + 1 : 1;
         UnitManager.instance.OnNextWave();
-        SetState(State.Wave);
+        EnterWave();
     }
 
     public void NextWaveButton()
     {
         RunManager.instance.Current.wave++;
-        RunManager.instance.UpdateWaveDisplay();
         UnitManager.instance.OnNextWave();
-        SetState(State.Wave);
+        EnterWave();
     }
 
     public void ContinueToShopButton()
@@ -99,53 +101,80 @@ public class GameManager : MonoBehaviour
         SetState(State.LevelShop);
     }
 
-    public void EndRunButton()
+    // World complete: keep the same build in endless mode [R10, R15].
+    public void EndlessButton()
     {
-        ReloadMain();
+        RunManager.instance.Current.endless = true;
+        WaveShopManager.instance.RollLevelShop();
+        SetState(State.LevelShop);
+    }
+
+    // Keeps bones and world unlocks; gold, board, run gears, in-run upgrades are dropped [R13].
+    public void TakeWinningsButton()
+    {
+        RunManager.instance.EndRun();
     }
 
     public void DefeatContinueButton()
     {
-        ReloadMain();
+        RunManager.instance.EndRun();
     }
 
     // ---- Direct calls from other modules ----
 
     // ShopManager.BackToGame (the level shop's Return button keeps its shop target [S2]).
+    // Loads the next level, except in endless, which stays on the current map [R15].
     public void LeaveLevelShop()
     {
+        RunData run = RunManager.instance.Current;
+        if (!run.endless)
+        {
+            run.NextLevel();
+            WaveDirector.instance.LoadLevel(run.world, run.level);
+            RunManager.instance.UpdateWaveDisplay();
+        }
+        UnitManager.instance.OnNextWave();
         SetState(State.PreLevel);
     }
 
-    // BaseBase.DestroySelf. Not a button, so it checks the state: a base only counts during a wave.
-    public void BaseDestroyed(bool enemyBase)
+    // WaveDirector.BaseDestroyed, after it paid the wave's bones.
+    public void WaveWon(WaveOutcome outcome)
     {
         if (state != State.Wave) return;
 
-        if (!enemyBase)
+        if (outcome == WaveOutcome.WorldDone)
         {
-            SetState(State.Defeat);
+            SetState(State.WorldComplete);
         }
-        else if (RunManager.instance.Current.wave >= wavesPerLevel)
+        else if (outcome == WaveOutcome.LevelDone)
         {
             SetState(State.LevelVictory);
         }
         else
         {
-            CurrencyManager.instance.AddBone(bonesPerWaveWon);
             WaveShopManager.instance.RollWaveShop();
             SetState(State.WaveShop);
         }
+    }
+
+    // WaveDirector.BaseDestroyed.
+    public void WaveLost()
+    {
+        if (state != State.Wave) return;
+        SetState(State.Defeat);
+    }
+
+    // Every way into a wave ends here: screens first, then the spawn cycles.
+    private void EnterWave()
+    {
+        RunManager.instance.UpdateWaveDisplay();
+        SetState(State.Wave);
+        WaveDirector.instance.BeginWave();
     }
 
     private void SetState(State next)
     {
         state = next;
         UIManager.instance.ApplyState(state);
-    }
-
-    private void ReloadMain()
-    {
-        RunManager.instance.EndRun();
     }
 }

@@ -7,17 +7,16 @@ public class BaseBase : MonoBehaviour
     private float currentHP;
     private float effectiveMaxHP;
     private bool isPlayerBase;
+    private bool isEnemyBase;
     private Rigidbody2D body;
     [SerializeField] private Image healthBar;
 
+    // HP is ready right after Instantiate: WaveDirector sets carried or scaled HP in the same frame.
     private void Awake()
     {
         body = GetComponent<Rigidbody2D>();
         isPlayerBase = TryGetComponent(out PlayerBase _);
-    }
-
-    private void Start()
-    {
+        isEnemyBase = TryGetComponent(out EnemyBase _);
         SetHPToMax();
     }
 
@@ -48,6 +47,24 @@ public class BaseBase : MonoBehaviour
         currentHP = effectiveMaxHP;
     }
 
+    // The prefab's own max HP, before scaling or upgrades.
+    public float BaseMaxHP
+    {
+        get { return maxHP; }
+    }
+
+    public float GetMaxHP()
+    {
+        return effectiveMaxHP;
+    }
+
+    // WaveDirector scales the enemy base per wave [W7].
+    public void SetMaxHP(float newMaxHP)
+    {
+        effectiveMaxHP = newMaxHP;
+        currentHP = newMaxHP;
+    }
+
     // The player base grows only through upgrades: its own max HP + the stat module [W7, B1].
     public void RefreshMaxHP()
     {
@@ -68,11 +85,11 @@ public class BaseBase : MonoBehaviour
         return Mathf.Min(max, current + Mathf.Max(0f, amount));
     }
 
-    // A base only reports that it fell; GameManager decides what that means.
+    // A base only reports that it fell; WaveDirector decides what that means.
     public void DestroySelf()
     {
         UnitManager.instance.SetUnitsCanMove(false);
         gameObject.SetActive(false);
-        GameManager.instance.BaseDestroyed(TryGetComponent(out EnemyBase _));
+        WaveDirector.instance.BaseDestroyed(isEnemyBase);
     }
 }

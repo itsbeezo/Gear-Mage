@@ -27,7 +27,12 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject levelVictoryGroup;
     [SerializeField] private GameObject defeatGroup;
     [SerializeField] private Button continueButton;
+    [SerializeField] private GameObject worldCompleteGroup;
 
+    [Header("World select (Play tab)")]
+    [Tooltip("Index 0 = World 1.")]
+    [SerializeField] private Button[] worldButtons = new Button[0];
+    [SerializeField] private TMPro.TextMeshProUGUI selectedWorldLabel;
 
     //Camera Variables (temp?)
     public Camera LevelCamera;
@@ -58,6 +63,18 @@ public class UIManager : MonoBehaviour
         SetShown(waveShopGroup, state == State.WaveShop);
         SetShown(levelVictoryGroup, state == State.LevelVictory);
         SetShown(defeatGroup, state == State.Defeat);
+        SetShown(worldCompleteGroup, state == State.WorldComplete);
+
+        // World buttons: shown on the Play tab, clickable only for unlocked worlds [R14].
+        for (int i = 0; i < worldButtons.Length; i++)
+        {
+            SetShown(worldButtons[i], state == State.LobbyPlay);
+            if (worldButtons[i] != null)
+            {
+                worldButtons[i].interactable = RunManager.instance == null || RunManager.instance.Progress.IsWorldUnlocked(i + 1);
+            }
+        }
+        SetShown(selectedWorldLabel, state == State.LobbyPlay);
 
         if (ShopManager.instance != null)
         {
@@ -65,7 +82,7 @@ public class UIManager : MonoBehaviour
         }
 
         // Cameras: the level camera during and right after a wave, the gearbox camera otherwise.
-        bool levelView = state is State.Wave or State.WaveShop or State.LevelVictory or State.Defeat;
+        bool levelView = state is State.Wave or State.WaveShop or State.LevelVictory or State.Defeat or State.WorldComplete;
         LevelCamera.enabled = levelView;
         GearBoxCamera.enabled = !levelView;
 
@@ -77,6 +94,11 @@ public class UIManager : MonoBehaviour
         if (gearBoxRaycaster != null) gearBoxRaycaster.enabled = state is State.LobbyPlay or State.PreLevel or State.LevelShop;
 
         RefreshContinueButton();
+    }
+
+    public void ShowSelectedWorld(int world)
+    {
+        if (selectedWorldLabel != null) selectedWorldLabel.text = "World " + world;
     }
 
     // Continue (PreLevel) is greyed out while the level-shop tray holds gears [G3].

@@ -4,15 +4,8 @@ using UnityEngine;
 public class UnitManager : MonoBehaviour
 {
     public static UnitManager instance { get; private set; }
+    [Tooltip("Player units spawned by gears, by index: 0 Soldier, 2 Tank, 4 Archer (see GearRotate). Enemy units come from each level's LevelDefinition.")]
     [SerializeField] List<UnitBase> UnitList;
-    [SerializeField] private GameObject playerSpawnPoint;
-    [SerializeField] private GameObject enemySpawnPoint;
-    [SerializeField] private float enemySpawnRate;
-    [SerializeField] private float enemyTankSpawnRate;
-    [SerializeField] private float enemyArcherSpawnRate;
-    private float enemySpawnStep;
-    private float enemyTankStep;
-    private float enemyArcherStep;
     private bool unitsCanMove = true;
     private UnitBase[] currentUnits;
     public int totalUnitsalive;
@@ -21,44 +14,17 @@ public class UnitManager : MonoBehaviour
     {
         instance = this;
     }
-    private void FixedUpdate()
-    {
-        //All temp
-
-        if (GameManager.instance.GetState() == GameManager.State.Wave)
-        {
-            int wave = GameManager.instance.GetCurrentWave();
-            enemySpawnStep += 1;
-            if (wave >= 2) enemyArcherStep += 1;
-            if (wave >= 3) enemyTankStep += 1;
-        }
-
-        if(enemySpawnStep >= enemySpawnRate)
-        {
-            Instantiate(UnitList[1], enemySpawnPoint.transform.position, Quaternion.identity);
-            enemySpawnStep = 0;
-        }
-        if(enemyTankStep >= enemyTankSpawnRate)
-        {
-            Instantiate(UnitList[3], enemySpawnPoint.transform.position,Quaternion.identity);
-            enemyTankStep = 0;
-        }
-        if(enemyArcherStep >= enemyArcherSpawnRate)
-        {
-            Instantiate(UnitList[5], enemySpawnPoint.transform.position, Quaternion.identity);
-            enemyArcherStep = 0;
-        }
-    }
     // gearBonus: the stat bonus of the gear chain that produced this unit. UnitBase.Start adds it.
     public void SpawnUnit(int unitIndex, Vector3 spawnPosition, StatBlock gearBonus)
     {
         UnitBase unit = Instantiate(UnitList[unitIndex], spawnPosition, Quaternion.identity);
         unit.SetGearBonus(gearBonus);
-        Debug.Log("Spawned " + UnitList[unitIndex].name);
-
         totalUnitsalive += 1;
-
-        Debug.Log(totalUnitsalive);        
+    }
+    // WaveDirector.
+    public UnitBase SpawnEnemy(UnitBase prefab)
+    {
+        return Instantiate(prefab, GetEnemySpawnPoint().transform.position, Quaternion.identity);
     }
     public void OnNextWave()
     {
@@ -83,12 +49,10 @@ public class UnitManager : MonoBehaviour
     }
     public GameObject GetPlayerSpawnPoint()
     {
-        return playerSpawnPoint;
+        return WaveDirector.instance.CurrentLevel.playerSpawnPoint.gameObject;
     }
     public GameObject GetEnemySpawnPoint()
     {
-        return enemySpawnPoint;
+        return WaveDirector.instance.CurrentLevel.enemySpawnPoint.gameObject;
     }
-    
-
 }
