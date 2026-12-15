@@ -18,9 +18,9 @@ public enum UnitRole
 public class UnitBase : MonoBehaviour
 {
     [Header("Identity")]
-    [Tooltip("Replaces the UnitPlayer/UnitEnemy marker components [R22].")]
+    [Tooltip("Which side this unit fights for.")]
     [SerializeField] private UnitTeam team;
-    [Tooltip("Replaces the UnitSoldier/UnitTank/UnitArcher marker components [R22].")]
+    [Tooltip("Melee, Tank or Archer behavior.")]
     [SerializeField] private UnitRole role;
 
     [Header("Stats")]
