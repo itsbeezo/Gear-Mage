@@ -26,14 +26,15 @@ public class WaveDirector : MonoBehaviour
     }
 
     // One level in memory at a time [R11]. The player base keeps its HP across levels [W7].
-    public void LoadLevel(int world, int level)
+    // False if the level prefab is missing; the current level then stays as it is.
+    public bool LoadLevel(int world, int level)
     {
         string path = string.Format(LevelPathFormat, world, level);
         Level prefab = Resources.Load<Level>(path);
         if (prefab == null)
         {
             Debug.LogError("WaveDirector: no Level prefab at Resources/" + path);
-            return;
+            return false;
         }
 
         float carriedPlayerHp = -1f;
@@ -49,6 +50,7 @@ public class WaveDirector : MonoBehaviour
         {
             CurrentLevel.playerBase.SetHP(Mathf.Min(carriedPlayerHp, CurrentLevel.playerBase.GetMaxHP()));
         }
+        return true;
     }
 
     // GameManager, on entering the Wave state (after UnitManager.OnNextWave reset the bases).

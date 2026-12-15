@@ -72,7 +72,7 @@ public class GameManager : MonoBehaviour
     {
         RunManager.instance.StartRun(selectedWorld);
         RunData run = RunManager.instance.Current;
-        WaveDirector.instance.LoadLevel(run.world, run.level);
+        if (!WaveDirector.instance.LoadLevel(run.world, run.level)) return;
         EnterWave();
     }
 
@@ -129,8 +129,8 @@ public class GameManager : MonoBehaviour
         RunData run = RunManager.instance.Current;
         if (!run.endless)
         {
+            if (!WaveDirector.instance.LoadLevel(run.world, run.level + 1)) return;
             run.NextLevel();
-            WaveDirector.instance.LoadLevel(run.world, run.level);
             RunManager.instance.UpdateWaveDisplay();
         }
         UnitManager.instance.OnNextWave();
