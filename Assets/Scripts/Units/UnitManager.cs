@@ -7,8 +7,8 @@ public class UnitManager : MonoBehaviour
     [Tooltip("Player units spawned by gears, by index: 0 Soldier, 2 Tank, 4 Archer (see GearRotate). Enemy units come from each level's LevelDefinition.")]
     [SerializeField] List<UnitBase> UnitList;
     private bool unitsCanMove = true;
-    private UnitBase[] currentUnits;
-    public int totalUnitsalive;
+    private readonly List<UnitBase> playerUnits = new List<UnitBase>();
+    private readonly List<UnitBase> enemyUnits = new List<UnitBase>();
 
     private void Awake()
     {
@@ -19,7 +19,6 @@ public class UnitManager : MonoBehaviour
     {
         UnitBase unit = Instantiate(UnitList[unitIndex], spawnPosition, Quaternion.identity);
         unit.SetGearBonus(gearBonus);
-        totalUnitsalive += 1;
     }
     // WaveDirector.
     public UnitBase SpawnEnemy(UnitBase prefab)
@@ -28,16 +27,40 @@ public class UnitManager : MonoBehaviour
     }
     public void OnNextWave()
     {
-        currentUnits = FindObjectsByType<UnitBase>();
-        for (int i = 0; i < currentUnits.Length; i++)
-        {
-            currentUnits[i].DestroySelf();
-        }
+        ClearUnits(playerUnits);
+        ClearUnits(enemyUnits);
         PlayerBase.instance.gameObject.SetActive(true);
         EnemyBase.instance.gameObject.SetActive(true);
         // The player base keeps its damage between waves [W7]; only the enemy base resets.
-        EnemyBase.instance.GetComponent<BaseBase>().SetHPToMax();
+        WaveDirector.instance.CurrentLevel.enemyBase.SetHPToMax();
         SetUnitsCanMove(true);
+    }
+    // UnitBase.OnEnable / OnDisable: direct calls, no events.
+    public void Register(UnitBase unit)
+    {
+        ListFor(unit.Team).Add(unit);
+    }
+    public void Unregister(UnitBase unit)
+    {
+        ListFor(unit.Team).Remove(unit);
+    }
+    // Read-only by convention: callers iterate, never modify.
+    public List<UnitBase> OpponentsOf(UnitTeam team)
+    {
+        return team == UnitTeam.Player ? enemyUnits : playerUnits;
+    }
+    private List<UnitBase> ListFor(UnitTeam team)
+    {
+        return team == UnitTeam.Player ? playerUnits : enemyUnits;
+    }
+    // Wave reset: units vanish without paying gold (DestroySelf would pay for leftover enemies).
+    // Destroy is deferred, so OnDisable removes them from the lists after the loop.
+    private void ClearUnits(List<UnitBase> units)
+    {
+        for (int i = units.Count - 1; i >= 0; i--)
+        {
+            if (units[i] != null) Destroy(units[i].gameObject);
+        }
     }
     public bool GetUnitsCanMove()
     {

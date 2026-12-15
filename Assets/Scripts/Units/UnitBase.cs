@@ -1,8 +1,29 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
+public enum UnitTeam
+{
+    Player,
+    Enemy,
+}
+
+public enum UnitRole
+{
+    Melee,
+    Tank,
+    Archer,
+}
+
 public class UnitBase : MonoBehaviour
 {
+    [Header("Identity")]
+    [Tooltip("Replaces the UnitPlayer/UnitEnemy marker components [R22].")]
+    [SerializeField] private UnitTeam team;
+    [Tooltip("Replaces the UnitSoldier/UnitTank/UnitArcher marker components [R22].")]
+    [SerializeField] private UnitRole role;
+
+    [Header("Stats")]
     [SerializeField] private int unitIndex;
     [SerializeField] private float maxHP;
     private float currentHP;
@@ -12,20 +33,29 @@ public class UnitBase : MonoBehaviour
     private int moveRateStep;
     [SerializeField] private float attackRate;
     private float attackRateStep;
+    [Tooltip("Read-only: the bonus the producing gear chain passed in at spawn.")]
+    [SerializeField] private StatBlock gearBonus;
+
     private bool isColliding = false;
+    private bool isDead;
     private GameObject currentEnemyGO;
-    private UnitBase currentEnemy;
-    private BaseBase currentBase;
+    private Rigidbody2D body;
     [SerializeField] private Image healthBar;
-    private UnitPlayer[] PlayerList;
-    private UnitEnemy[] EnemyList;
+
     //Archer Stuff
     private bool inAttackRange = false;
     [SerializeField] private float range;
     [SerializeField] private ProjectileBase projectile;
-    private ProjectileBase thisProjectile;
-    [Tooltip("Read-only: the bonus the producing gear chain passed in at spawn.")]
-    [SerializeField] private StatBlock gearBonus;
+
+    public UnitTeam Team
+    {
+        get { return team; }
+    }
+
+    public UnitRole Role
+    {
+        get { return role; }
+    }
 
     // Called right after Instantiate, before Start: the bonus of the gear chain that produced this unit.
     public void SetGearBonus(StatBlock bonus)
@@ -33,293 +63,222 @@ public class UnitBase : MonoBehaviour
         gearBonus = bonus;
     }
 
+    private void Awake()
+    {
+        body = GetComponent<Rigidbody2D>();
+    }
+
+    private void OnEnable()
+    {
+        if (UnitManager.instance != null) UnitManager.instance.Register(this);
+    }
+
+    private void OnDisable()
+    {
+        if (UnitManager.instance != null) UnitManager.instance.Unregister(this);
+    }
+
     // Stats are resolved once at spawn [R16]: the fields below then hold base + bonus (zero for enemies).
     private void Start()
     {
-        StatBlock bonus = ModifierManager.instance.BonusFor(TryGetComponent(out UnitPlayer _)).Plus(gearBonus);
+        StatBlock bonus = ModifierManager.instance.BonusFor(team == UnitTeam.Player).Plus(gearBonus);
         maxHP += bonus.maxHp;
         attack += bonus.attack;
         moveSpeed += bonus.moveSpeed;
         attackRate = bonus.AttackRate(attackRate);
         currentHP = maxHP;
     }
+
     private void FixedUpdate()
     {
-        PlayerList = FindObjectsByType<UnitPlayer>();
-        EnemyList = FindObjectsByType<UnitEnemy>();
+        bool canMove = UnitManager.instance.GetUnitsCanMove();
 
-        if(UnitManager.instance.GetUnitsCanMove() && !isColliding)
+        if (canMove && !isColliding)
             moveRateStep += 1;
-        if (isColliding || (this.TryGetComponent(out UnitArcher unitArcher) && inAttackRange))
+        if (isColliding || (role == UnitRole.Archer && inAttackRange))
             attackRateStep += 1;
 
-        if (this.TryGetComponent(out UnitPlayer unitPlayer))
-        {
-            if (this.TryGetComponent(out UnitSoldier unitSoldier) || this.TryGetComponent(out UnitTank unitTank))
-            {
-                if (moveRateStep >= moveRate && !isColliding && UnitManager.instance.GetUnitsCanMove())
-                {
-                    if (EnemyList.Length <= 0)
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (EnemyBase.instance.transform.position - this.transform.position) / Mathf.Max(((EnemyBase.instance.transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    else
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (GetClosestEnemy(this).transform.position - this.transform.position) / Mathf.Max(((GetClosestEnemy(this).transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    moveRateStep = 0;
-                }
-                if (attackRateStep >= attackRate)
-                {
-                    if (currentEnemyGO.TryGetComponent(out UnitBase unitBase))
-                    {
-                        currentEnemy = unitBase;
-                        currentEnemy.SetHP(currentEnemy.GetCurrentHP() - GetAttack());
-                    }
-                    else if (currentEnemyGO.TryGetComponent(out BaseBase baseBase))
-                    {
-                        currentBase = baseBase;
-                        currentBase.SetHP(currentBase.GetCurrentHP() - GetAttack());
-                        CurrencyManager.instance.AddGold(1, transform.position);
-                    }
-                    attackRateStep = 0;
-                }
-            }
-            if(this.TryGetComponent(out UnitArcher unitArcher1))
-            {
-                inAttackRange = IsInRange();
-                if (moveRateStep >= moveRate && !isColliding && UnitManager.instance.GetUnitsCanMove() && !inAttackRange)
-                {
-                    if (EnemyList.Length <= 0)
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (EnemyBase.instance.transform.position - this.transform.position) / Mathf.Max(((EnemyBase.instance.transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    else
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (GetClosestEnemy(this).transform.position - this.transform.position) / Mathf.Max(((GetClosestEnemy(this).transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    moveRateStep = 0;
-                }
-                if (attackRateStep >= attackRate)
-                {
-                    SpawnProjectile();
-                    attackRateStep = 0;
-                }
-                if (isColliding || inAttackRange)
-                {
-                    this.GetComponent<Rigidbody2D>().linearVelocity = Vector2.zero;
-                }
-            }
-        }
-        else if (this.TryGetComponent(out UnitEnemy unitEnemy))
-        {
-            if (this.TryGetComponent(out UnitSoldier unitSoldier) || this.TryGetComponent(out UnitTank unitTank))
-            {
-                if (moveRateStep >= moveRate && !isColliding && UnitManager.instance.GetUnitsCanMove())
-                {
-                    if (PlayerList.Length <= 0)
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (PlayerBase.instance.transform.position - this.transform.position) / Mathf.Max(((PlayerBase.instance.transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    else
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (GetClosestPlayer(this).transform.position - this.transform.position) / Mathf.Max(((GetClosestPlayer(this).transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                }
-                if (attackRateStep >= attackRate)
-                {
-                    if (currentEnemyGO.TryGetComponent(out UnitBase unitBase))
-                    {
-                        currentEnemy = currentEnemyGO.GetComponent<UnitBase>();
-                        currentEnemy.SetHP(currentEnemy.GetCurrentHP() - GetAttack());
-                    }
-                    else if (currentEnemyGO.TryGetComponent(out BaseBase baseBase))
-                    {
-                        currentBase = currentEnemyGO.GetComponent<BaseBase>();
-                        currentBase.SetHP(currentBase.GetCurrentHP() - GetAttack());
-                    }
-                    attackRateStep = 0;
-                }
-            }
-            else if(this.TryGetComponent(out UnitArcher unitArcher1))
-            {
-                inAttackRange = IsInRange();
-                if (moveRateStep >= moveRate && !isColliding && UnitManager.instance.GetUnitsCanMove() && !inAttackRange)
-                {
-                    if (PlayerList.Length <= 0)
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (PlayerBase.instance.transform.position - this.transform.position) / Mathf.Max(((PlayerBase.instance.transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    else
-                        this.GetComponent<Rigidbody2D>().linearVelocity = (GetClosestPlayer(this).transform.position - this.transform.position) / Mathf.Max(((GetClosestPlayer(this).transform.position - this.transform.position).magnitude / moveSpeed), Time.fixedDeltaTime);
-                    moveRateStep = 0;
-                }
-                if (attackRateStep >= attackRate)
-                {
-                    SpawnProjectile();
-                    attackRateStep = 0;
-                }
-                if (isColliding || inAttackRange)
-                {
-                    this.GetComponent<Rigidbody2D>().linearVelocity = Vector2.zero;
-                }
-            }
-        }
+        if (role == UnitRole.Archer) ArcherTick(canMove);
+        else MeleeTick(canMove);
 
-        if(isColliding)//Freeze movement when colliding with another object
+        if (isColliding)//Freeze movement when colliding with another object
         {
-            this.GetComponent<Rigidbody2D>().linearVelocity = Vector2.zero;
-            this.GetComponent<Rigidbody2D>().freezeRotation = true;
+            body.linearVelocity = Vector2.zero;
+            body.freezeRotation = true;
         }
-        if(UnitManager.instance.GetUnitsCanMove() == false)
+        if (!canMove)
         {
-            this.GetComponent<Rigidbody2D>().linearVelocity = Vector2.zero;
+            body.linearVelocity = Vector2.zero;
         }
 
         if (currentHP <= 0)//Destroy when HP is zero
         {
             DestroySelf();
-
-            UnitManager.instance.totalUnitsalive -= 1;
         }
         healthBar.fillAmount = currentHP / maxHP;//Update the healthbar
     }
+
+    // Melee and tank: walk to the closest opponent (or its base), hit what they touch.
+    private void MeleeTick(bool canMove)
+    {
+        if (moveRateStep >= moveRate && !isColliding && canMove)
+        {
+            MoveToward(CurrentTargetPosition());
+            moveRateStep = 0; // enemies used to skip this and re-aim every tick [U1]
+        }
+        if (attackRateStep >= attackRate)
+        {
+            HitCurrentContact();
+            attackRateStep = 0;
+        }
+    }
+
+    private void ArcherTick(bool canMove)
+    {
+        inAttackRange = IsInRange();
+        if (moveRateStep >= moveRate && !isColliding && canMove && !inAttackRange)
+        {
+            MoveToward(CurrentTargetPosition());
+            moveRateStep = 0;
+        }
+        if (attackRateStep >= attackRate)
+        {
+            SpawnProjectile();
+            attackRateStep = 0;
+        }
+        if (isColliding || inAttackRange)
+        {
+            body.linearVelocity = Vector2.zero;
+        }
+    }
+
+    // Same formula as before: reach the target in (distance / moveSpeed) seconds, never in less than one tick.
+    private void MoveToward(Vector3 target)
+    {
+        Vector3 delta = target - transform.position;
+        body.linearVelocity = delta / Mathf.Max(delta.magnitude / moveSpeed, Time.fixedDeltaTime);
+    }
+
+    // Closest-opponent search [U1]. The old GetClosestPlayer/GetClosestEnemy never updated the best
+    // distance (they returned the last unit within 10 units, not the closest) and ignored anything farther.
+    public static UnitBase Closest(Vector2 from, List<UnitBase> candidates)
+    {
+        UnitBase best = null;
+        float bestDistance = float.MaxValue;
+
+        foreach (UnitBase candidate in candidates)
+        {
+            if (candidate == null) continue; // destroyed this frame
+
+            float distance = ((Vector2)candidate.transform.position - from).sqrMagnitude;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private UnitBase ClosestOpponent()
+    {
+        return Closest(transform.position, UnitManager.instance.OpponentsOf(team));
+    }
+
+    private Transform OpponentBase()
+    {
+        return team == UnitTeam.Player ? EnemyBase.instance.transform : PlayerBase.instance.transform;
+    }
+
+    private Vector3 CurrentTargetPosition()
+    {
+        UnitBase target = ClosestOpponent();
+        return target != null ? target.transform.position : OpponentBase().position;
+    }
+
+    private void HitCurrentContact()
+    {
+        if (currentEnemyGO == null) return;
+
+        if (currentEnemyGO.TryGetComponent(out UnitBase unit))
+        {
+            unit.SetHP(unit.GetCurrentHP() - attack);
+        }
+        else if (currentEnemyGO.TryGetComponent(out BaseBase baseBase))
+        {
+            baseBase.SetHP(baseBase.GetCurrentHP() - attack);
+            if (team == UnitTeam.Player) CurrencyManager.instance.AddGold(1, transform.position);
+        }
+    }
+
+    private bool IsInRange()
+    {
+        UnitBase target = ClosestOpponent();
+        if (target != null)
+        {
+            return (target.transform.position - transform.position).sqrMagnitude <= range;
+        }
+        if (GameManager.instance.GetState() != GameManager.State.Wave) return false;
+        return (OpponentBase().position - transform.position).sqrMagnitude <= range;
+    }
+
+    private void SpawnProjectile()
+    {
+        ProjectileBase shot = Instantiate(projectile, transform.position, Quaternion.identity);
+        shot.SetAttack(attack);
+        UnitBase target = ClosestOpponent();
+        shot.SetTarget(target != null ? target.gameObject : OpponentBase().gameObject);
+    }
+
     private void OnCollisionEnter2D(Collision2D collision)
     {
         currentEnemyGO = collision.gameObject;
         isColliding = true;
     }
+
     private void OnCollisionStay2D(Collision2D collision)
     {
         currentEnemyGO = collision.gameObject;
         isColliding = true;
     }
+
     private void OnCollisionExit2D(Collision2D collision)
     {
         isColliding = false;
         attackRateStep = 0;
     }
-    private UnitPlayer GetClosestPlayer(UnitBase enemy)
-    {
-        Vector2 heading;
-        float distanceBetween = 100;
-        float distanceBetweenTemp;
-        int index = 0;
-        for (int i = 0; i < PlayerList.Length; i++)
-        {
-            heading = PlayerList[i].transform.position - enemy.transform.position;
-            distanceBetweenTemp = heading.sqrMagnitude;
-            if(distanceBetweenTemp < distanceBetween)
-            {
-                index = i;
-            }
-        }
-        return PlayerList[index];
-    }
-    private UnitEnemy GetClosestEnemy(UnitBase player)
-    {
-        Vector2 heading;
-        float distanceBetween = 100;
-        float distanceBetweenTemp;
-        int index = 0;
-        for (int i = 0; i < EnemyList.Length; i++)
-        {
-            heading = EnemyList[i].transform.position - player.transform.position;
-            distanceBetweenTemp = heading.sqrMagnitude;
-            if (distanceBetweenTemp < distanceBetween)
-            {
-                index = i;
-            }
-        }
-        return EnemyList[index];
-    }
-    private bool IsInRange()
-    {
-        if(this.TryGetComponent(out UnitPlayer unitPlayer))
-        {
-            if (EnemyList.Length > 0)
-            {
-                if ((GetClosestEnemy(this).transform.position - this.transform.position).sqrMagnitude <= range)
-                    return true;
-                else
-                    return false;
-            }
-            else
-            {
-                if (GameManager.instance.GetState() != GameManager.State.Wave)
-                {
-                    return false;
-                }
-                else 
-                { 
-                    if((EnemyBase.instance.transform.position - this.transform.position).sqrMagnitude <= range)
-                        return true;
-                    else
-                        return false;
-                }
-            }
-        }
-        else if(this.TryGetComponent(out UnitEnemy unitEnemy))
-        {
-            if(PlayerList.Length > 0)
-            {
-                if((GetClosestPlayer(this).transform.position - this.transform.position).sqrMagnitude <= range)
-                    return true;
-                else
-                    return false;
-            }
-            else
-            {
-                if (GameManager.instance.GetState() != GameManager.State.Wave)
-                {
-                    return false;
-                }
-                else
-                {
-                    if ((PlayerBase.instance.transform.position - this.transform.position).sqrMagnitude <= range)
-                        return true;
-                    else
-                        return false;
-                }
-            }
-        }
-        else
-        {
-            return false;
-        }
-    }
-    private void SpawnProjectile()
-    {
-        thisProjectile = Instantiate(projectile, this.transform.position, Quaternion.identity);
-        thisProjectile.SetAttack(attack);
-        if (this.TryGetComponent(out UnitPlayer unitPlayer))
-        {
-            if (EnemyList.Length > 0)
-                thisProjectile.SetTarget(GetClosestEnemy(this).gameObject);
-            else
-                thisProjectile.SetTarget(EnemyBase.instance.gameObject);
-        }
-        else if(this.TryGetComponent(out UnitEnemy unitEnemy))
-        {
-            if (PlayerList.Length > 0)
-                thisProjectile.SetTarget(GetClosestPlayer(this).gameObject);
-            else
-                thisProjectile.SetTarget(PlayerBase.instance.gameObject);
-        }
-    }
+
     public float GetCurrentHP()
     {
         return currentHP;
     }
+
     public float GetMaxHP()
     {
         return maxHP;
     }
+
     public void SetHP(float newHP)
     {
         currentHP = newHP;
     }
+
     public float GetAttack()
     {
         return attack;
     }
+
+    // Killed in combat: enemies pay gold by role.
     public void DestroySelf()
     {
-        //Checks if defeated unit is from enemy or player 
-        if (TryGetComponent(out UnitEnemy enemy))
+        if (isDead) return; // FixedUpdate can run again before Destroy applies; pay once
+        isDead = true;
+
+        if (team == UnitTeam.Enemy)
         {
-            if(TryGetComponent(out UnitSoldier soldier))
-                CurrencyManager.instance.AddGold(10, transform.position);
-            if (TryGetComponent(out UnitTank tank))
-                CurrencyManager.instance.AddGold(30, transform.position);
+            if (role == UnitRole.Melee) CurrencyManager.instance.AddGold(10, transform.position);
+            if (role == UnitRole.Tank) CurrencyManager.instance.AddGold(30, transform.position);
         }
         Destroy(gameObject);
     }
-
 }
