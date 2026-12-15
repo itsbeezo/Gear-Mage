@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__kde-desktop__unity_bridge",
+      "mcp__kde-desktop__key"
+    ]
+  }
+}
